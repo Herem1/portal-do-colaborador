@@ -10,7 +10,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2310243e'/%3E%3Ctext x='32' y='42' font-family='Arial' font-weight='700' font-size='26' fill='white' text-anchor='middle'%3EPC%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Dancing+Script:wght@600&display=swap" rel="stylesheet">
 <style>
 :root{
   --navy:#1b2754;--navy-3:#2a3c80;--accent:#33479a;--accent-dark:#263778;--accent-soft:#e9ecf7;
@@ -212,6 +212,15 @@ table.mini tr.tot td{background:#dfe4f1;color:#2d4a9c;font-weight:700}
 .pad{display:block;width:100%;height:170px;touch-action:none;cursor:crosshair}
 .pad-linha{position:absolute;left:16px;right:16px;bottom:34px;border-top:1px solid #c9d0e4;font-size:11px;color:#8b94ad;padding-top:3px;pointer-events:none}
 .pad-limpar{position:absolute;right:10px;top:6px;font-size:13px}
+.ass-modos{display:flex;background:#eef1f6;border-radius:10px;padding:3px;margin-bottom:12px}
+.ass-modos button{flex:1;padding:9px 6px;border-radius:8px;font-size:13.5px;font-weight:500;color:var(--ink-2)}
+.ass-modos button.on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(16,36,62,.12)}
+.ass-gerada{background:#fff;border:1.5px solid #b9c2dc;border-radius:12px;padding:14px 16px 10px;text-align:center}
+.ass-gerada img{display:block;margin:0 auto;max-width:100%;height:64px;object-fit:contain}
+.ass-gerada img:not([src]){visibility:hidden}
+.ass-linha{border-top:1px solid #c9d0e4;margin-top:2px;padding-top:4px;font-size:12px;color:#5b6480}
+.ass-dados{margin-top:8px}
+.ass-dados .kv b{font-weight:600;text-align:right;word-break:break-word}
 .selo{display:flex;flex-direction:column;align-items:center;padding:14px 12px 0;text-align:center}
 .selo img{max-height:70px;max-width:240px}
 .hol .selo{font-family:Arial,sans-serif;padding-bottom:10px}

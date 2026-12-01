@@ -35,9 +35,16 @@ Em seguida, vá na aba **Empresa** e preencha a razão social, o CNPJ e o logoti
 
 ## Assinatura eletrônica
 
-O colaborador assina com o dedo a folha de ponto de cada mês e, depois, o recebimento do holerite. O portal guarda o desenho da assinatura, a data e a hora, o IP, o aparelho e um código de verificação do conteúdo. Se o RH mudar a folha ou o holerite depois, a assinatura é apagada e o colaborador assina de novo.
+O colaborador assina a folha de ponto de cada mês e, depois, o recebimento do holerite. Há dois jeitos:
+
+- **Usar meu nome** (padrão): o portal escreve o nome do colaborador em letra cursiva e mostra os dados que serão registrados (data e hora, IP, local e aparelho). A pessoa só marca a confirmação e toca em **Confirmar e assinar**. Serve para quem não consegue desenhar a assinatura.
+- **Desenhar com o dedo**: a pessoa faz a assinatura na tela, como antes.
+
+O portal guarda a imagem da assinatura, a data e a hora, o IP, o local (se o colaborador permitir a localização no celular), o aparelho, o jeito usado e um código de verificação do conteúdo. Se o RH mudar a folha ou o holerite depois, a assinatura é apagada e o colaborador assina de novo.
 
 Quem já tinha instalado o portal antes dessa função precisa rodar `supabase/assinaturas.sql` no SQL Editor (uma vez).
+
+Para a assinatura com o nome guardar também o local e o jeito usado, rode `supabase/assinatura-confirmacao.sql` no SQL Editor (uma vez). Enquanto não rodar, a assinatura com o nome já funciona, só não guarda o local.
 
 ## Obras
 
