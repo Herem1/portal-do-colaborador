@@ -255,7 +255,7 @@ async function render() {
     const html = await ({inicio:vInicio, ponto:vPonto, holerites:vHolerites, perfil:vPerfil, equipe:vEquipe, rhHol:vRhHol, avisos:vAvisos, mais:vMais})[view]();
     if (tok !== renderTok) return;
     $('view').innerHTML = html; $('view').dataset.v = view;
-    if ($('padFolha')) iniciarPad('padFolha');
+    if ($('padFolha')) iniciarAssinatura('padFolha', sess.colab.nome);
     if ($('contEq')) contarEquipe();
   } catch (e) {
     if (tok !== renderTok) return;
@@ -447,7 +447,7 @@ function folhaHTML(colab, ref, registros, conf) {
         <tr class="tot"><td>Saldo (extras – atrasos)</td><td class="n">${hm(saldo)}</td><td></td></tr>
       </tbody></table>
     </div>
-    ${conf ? seloAssinatura(conf.assinatura, conf.confirmado_em, conf.codigo, conf.ip, colab.nome) : ''}
+    ${conf ? seloAssinatura(conf.assinatura, conf.confirmado_em, conf.codigo, conf.ip, colab.nome, conf.local) : ''}
     <div class="assin"><div>Assinatura do colaborador<br><small>${esc(colab.nome)}</small>${conf && !conf.assinatura ? `<br><small style="color:var(--green)">✓ Confirmado pelo portal em ${dataHora(conf.confirmado_em)}</small>` : ''}</div><div>Assinatura do responsável</div></div>
   </div>`;
 }
@@ -490,7 +490,7 @@ function holeriteHTML(h, c, ass) {
     </div>
     ${h.obs ? `<div class="decl" style="font-family:inherit">${esc(h.obs)}</div>` : ''}
     <div class="decl"><span>Declaro ter recebido a importância líquida discriminada neste recibo.</span><span>${ass ? isoBR(ass.assinado_em) + ' &nbsp; ✓ Assinado eletronicamente' : '____/____/______ &nbsp; Assinatura do Funcionário'}</span></div>
-    ${ass ? seloAssinatura(ass.assinatura, ass.assinado_em, ass.codigo, ass.ip, c.nome || '') : ''}
+    ${ass ? seloAssinatura(ass.assinatura, ass.assinado_em, ass.codigo, ass.ip, c.nome || '', ass.local) : ''}
   </div>`;
 }
 
@@ -525,8 +525,96 @@ function padImagem(id) {
   return o.toDataURL('image/png');
 }
 const aparelho = () => navigator.userAgent.slice(0, 300);
-const seloAssinatura = (img, quando, codigo, ip, nome) => `<div class="selo">${img ? `<img src="${esc(img)}" alt="Assinatura de ${esc(nome)}">` : ''}
-  <div class="selo-t">Assinado eletronicamente por ${esc(nome)} em ${dataHora(quando)}${ip ? ` · IP ${esc(ip)}` : ''}${codigo ? ` · Código ${esc(codigo)}` : ''}</div></div>`;
+const seloAssinatura = (img, quando, codigo, ip, nome, local) => `<div class="selo">${img ? `<img src="${esc(img)}" alt="Assinatura de ${esc(nome)}">` : ''}
+  <div class="selo-t">Assinado eletronicamente por ${esc(nome)} em ${dataHora(quando)}${ip ? ` · IP ${esc(ip)}` : ''}${local ? ` · Local ${esc(local)}` : ''}${codigo ? ` · Código ${esc(codigo)}` : ''}</div></div>`;
+
+/* =====================================================
+   ASSINATURA POR CONFIRMAÇÃO (para quem não consegue desenhar)
+   O portal escreve o nome do colaborador em letra cursiva e mostra os dados
+   que ficam registrados (data e hora, IP, local, aparelho). A pessoa só confirma.
+   O desenho com o dedo continua como opção.
+   ===================================================== */
+const FONTE_ASS = '"Dancing Script", "Segoe Script", "Brush Script MT", cursive';
+const ASS = {};
+const assinaturaHTML = (id, nome) => `<div class="ass" id="${id}-ass">
+  <div class="ass-modos" role="tablist">
+    <button type="button" role="tab" class="on" id="${id}-tab-nome" onclick="modoAssinatura('${id}','nome')">Usar meu nome</button>
+    <button type="button" role="tab" id="${id}-tab-desenho" onclick="modoAssinatura('${id}','desenho')">Desenhar com o dedo</button>
+  </div>
+  <div id="${id}-nome">
+    <div class="ass-gerada"><img id="${id}-img" alt="Assinatura gerada com o nome ${esc(nome)}"><div class="ass-linha">${esc(nome)}</div></div>
+    <div class="ass-dados">
+      <div class="kv"><span>Data e hora</span><b id="${id}-quando">${dataHora(new Date())}</b></div>
+      <div class="kv"><span>IP</span><b id="${id}-ip">obtendo…</b></div>
+      <div class="kv"><span>Local</span><b id="${id}-local">obtendo…</b></div>
+      <div class="kv"><span>Aparelho</span><b>${esc(aparelhoCurto())}</b></div>
+    </div>
+    <div class="muted" style="font-size:12.5px;margin-top:6px">Esses dados ficam registrados junto com a sua assinatura.</div>
+  </div>
+  <div id="${id}-desenho" hidden>${padHTML(id)}</div>
+</div>`;
+function aparelhoCurto() {
+  const u = navigator.userAgent;
+  const so = /iPhone|iPad/.test(u) ? 'iPhone/iPad' : /Android/.test(u) ? 'Android' : /Windows/.test(u) ? 'Windows' : /Mac OS/.test(u) ? 'Mac' : /Linux/.test(u) ? 'Linux' : 'Outro';
+  const nav = /Edg\//.test(u) ? 'Edge' : /SamsungBrowser/.test(u) ? 'Samsung Internet' : /CriOS|Chrome\//.test(u) ? 'Chrome' : /FxiOS|Firefox\//.test(u) ? 'Firefox' : /Safari\//.test(u) ? 'Safari' : 'navegador';
+  return so + ' · ' + nav;
+}
+// Desenha o nome em letra cursiva e devolve a imagem (PNG, no máximo 600 x 200)
+async function assinaturaDoNome(nome) {
+  nome = String(nome || '').trim().replace(/\s+/g, ' ');
+  try { await Promise.race([document.fonts.load('600 64px "Dancing Script"', nome), new Promise(r => setTimeout(r, 2500))]); } catch (e) {}
+  const t = 64, o = document.createElement('canvas'), ctx = o.getContext('2d');
+  ctx.font = `600 ${t}px ${FONTE_ASS}`;
+  const w = Math.ceil(ctx.measureText(nome).width) + 40, h = Math.round(t * 1.6), k = Math.min(1, 600 / w, 200 / h);
+  o.width = Math.max(1, Math.round(w * k)); o.height = Math.round(h * k);
+  ctx.scale(k, k); ctx.font = `600 ${t}px ${FONTE_ASS}`; ctx.fillStyle = '#13235a'; ctx.textBaseline = 'middle';
+  ctx.fillText(nome, 20, h / 2 + 4);
+  return o.toDataURL('image/png');
+}
+function localDoAparelho() {
+  return new Promise(res => {
+    if (!navigator.geolocation) return res({txt: null, msg: 'não disponível neste aparelho'});
+    navigator.geolocation.getCurrentPosition(
+      p => res({txt: `${p.coords.latitude.toFixed(5)}, ${p.coords.longitude.toFixed(5)} (±${Math.round(p.coords.accuracy)} m)`}),
+      e => res({txt: null, msg: e.code === 1 ? 'não autorizado' : 'não encontrado'}),
+      {enableHighAccuracy: false, timeout: 12000, maximumAge: 300000});
+  });
+}
+async function iniciarAssinatura(id, nome) {
+  if (!$(id + '-ass')) return;
+  const st = ASS[id] = {modo: 'nome', nome, img: null, ip: null, local: null};
+  assinaturaDoNome(nome).then(img => { st.img = img; const e = $(id + '-img'); if (e) e.src = img; });
+  q(sb.rpc('ip_da_requisicao')).then(ip => { const e = $(id + '-ip'); if (e) e.textContent = ip || 'registrado ao confirmar'; })
+    .catch(() => { const e = $(id + '-ip'); if (e) e.textContent = 'registrado ao confirmar'; });
+  st.localP = localDoAparelho().then(r => { st.local = r.txt; const e = $(id + '-local'); if (e) e.textContent = r.txt || r.msg; return r.txt; });
+  const relogio = setInterval(() => { const e = $(id + '-quando'); if (!e) return clearInterval(relogio); e.textContent = dataHora(new Date()); }, 15000);
+}
+function modoAssinatura(id, modo) {
+  const st = ASS[id]; if (!st) return; st.modo = modo;
+  $(id + '-nome').hidden = modo !== 'nome'; $(id + '-desenho').hidden = modo !== 'desenho';
+  $(id + '-tab-nome').classList.toggle('on', modo === 'nome'); $(id + '-tab-desenho').classList.toggle('on', modo === 'desenho');
+  if (modo === 'desenho' && !PADS[id]) iniciarPad(id);
+}
+// Devolve os dados da assinatura ou null (já avisando o que falta)
+async function dadosAssinatura(id) {
+  const st = ASS[id]; if (!st) return null;
+  if (st.modo === 'desenho') {
+    if (padVazio(id)) { toast('Faça a sua assinatura no quadro ou toque em “Usar meu nome”.'); return null; }
+    return {p_assinatura: padImagem(id), p_modo: 'desenho', p_local: st.local};
+  }
+  const img = st.img || await assinaturaDoNome(st.nome);
+  const local = st.local || await Promise.race([st.localP, new Promise(r => setTimeout(() => r(null), 3000))]);
+  return {p_assinatura: img, p_modo: 'nome', p_local: local || null};
+}
+// Chama a função de assinatura. Se o banco ainda não tiver a versão nova (sem local/modo), usa a antiga.
+async function rpcAssinatura(fn, args) {
+  try { return await q(sb.rpc(fn, args)); }
+  catch (e) {
+    if (!/Could not find the function|PGRST202|function .* does not exist/i.test((e && e.message) || '')) throw e;
+    const {p_local, p_modo, ...velho} = args;
+    return q(sb.rpc(fn, velho));
+  }
+}
 
 /* Assinatura da folha do mês */
 const dataHora = ts => { const d = new Date(ts); return d.toLocaleDateString('pt-BR', {timeZone:'America/Sao_Paulo'}) + ' às ' + d.toLocaleTimeString('pt-BR', {timeZone:'America/Sao_Paulo', hour:'2-digit', minute:'2-digit'}); };
@@ -547,9 +635,9 @@ async function folhasPendentes(colabId, refs, colab) {
 function irParaFolha(ref) { fecharSheet(); mesPonto = ref; ir('ponto'); }
 async function darOk(ref, btn) {
   if (!$('okCheck').checked) return toast('Marque que você conferiu a folha.');
-  if (padVazio('padFolha')) return toast('Faça a sua assinatura no quadro.');
   await comBotao(btn, async () => {
-    try { await q(sb.rpc('confirmar_folha', {p_ref: ref, p_assinatura: padImagem('padFolha'), p_aparelho: aparelho()})); toast(`Folha de ${refLabel(ref)} assinada. O holerite já pode ser aberto.`); render(); }
+    const a = await dadosAssinatura('padFolha'); if (!a) return;
+    try { await rpcAssinatura('confirmar_folha', {p_ref: ref, ...a, p_aparelho: aparelho()}); toast(`Folha de ${refLabel(ref)} assinada. O holerite já pode ser aberto.`); render(); }
     catch (e) { toast(erroMsg(e)); }
   });
 }
@@ -593,7 +681,7 @@ async function vPonto() {
   const c = sess.colab, ref = mesPonto;
   const [regs, conf] = await Promise.all([
     q(sb.from('pontos').select('dia,marcacoes,ocorrencia,observacao').eq('colaborador_id', c.id).gte('dia', ref + '-01').lte('dia', fimDoMes(ref))),
-    q(sb.from('confirmacoes').select('ref,confirmado_em,assinatura,codigo,ip').eq('colaborador_id', c.id).eq('ref', ref).maybeSingle())
+    q(sb.from('confirmacoes').select('*').eq('colaborador_id', c.id).eq('ref', ref).maybeSingle())
   ]);
   const podeConfirmar = ref < atual && temFolha(c, ref, regs);
   const caixaOk = !podeConfirmar ? (ref === atual ? '<div class="notice-mes muted no-print" style="padding:0 4px 10px">Mês em andamento. A confirmação fica disponível quando o mês fechar.</div>' : '')
@@ -614,8 +702,8 @@ async function vPonto() {
   ${podeConfirmar && !conf ? `<div class="card no-print" id="assinarFolha" style="border-color:#f1d59a"><div class="card-b">
       <div style="font-weight:600;margin-bottom:8px">Assinar a folha de ${refLabel(ref)}</div>
       <label style="display:flex;gap:10px;align-items:flex-start;font-size:14px;margin-bottom:12px"><input type="checkbox" id="okCheck" style="width:20px;height:20px;margin-top:1px;flex:none"> Conferi os horários e estou de acordo com esta folha de ponto.</label>
-      ${padHTML('padFolha')}
-      <button class="btn btn-primary" style="margin-top:12px" onclick="darOk('${ref}',this)">Assinar folha</button>
+      ${assinaturaHTML('padFolha', c.nome)}
+      <button class="btn btn-primary" style="margin-top:12px" onclick="darOk('${ref}',this)">Confirmar e assinar a folha</button>
     </div></div>` : caixaOk}
   <div class="stack no-print"><button class="btn btn-ghost" onclick="imprimir()">${sv(IC.print, 18)} Imprimir / salvar em PDF</button></div>
   <p class="muted no-print" style="padding:10px 4px 0">Viu algum horário errado? Fale com o RH para corrigir.</p>`;
@@ -642,20 +730,21 @@ async function verHolerite(id) {
     document.body.classList.add('imprimindo-sheet');
     sheet(`Holerite · ${esc(nomeHol(h))}`, holeriteHTML(h, c, ass) + (assinar ? `<div class="card no-print" id="assinarHol" style="border-color:#f1d59a;margin-top:14px"><div class="card-b">
         <div style="font-weight:600;margin-bottom:4px">Assinar o recebimento</div>
-        <div class="muted" style="margin-bottom:10px">Ao assinar, você declara que recebeu o valor líquido deste holerite.</div>
-        ${padHTML('padHol')}
-        <button class="btn btn-primary" style="margin-top:12px" onclick="assinarHolerite(${id},this)">Assinar holerite</button></div></div>`
+        <label style="display:flex;gap:10px;align-items:flex-start;font-size:14px;margin:6px 0 12px"><input type="checkbox" id="holCheck" style="width:20px;height:20px;margin-top:1px;flex:none"> Recebi o valor líquido deste holerite e confirmo a minha assinatura.</label>
+        ${assinaturaHTML('padHol', c.nome || '')}
+        <button class="btn btn-primary" style="margin-top:12px" onclick="assinarHolerite(${id},this)">Confirmar e assinar o holerite</button></div></div>`
       : sess.tipo === 'rh' && !ass ? '<p class="muted no-print" style="margin-top:10px">O colaborador ainda não assinou este holerite.</p>' : ''),
       [['Fechar', 'ghost', 'fecharSheet()'], [sv(IC.print, 18) + ' Imprimir', 'primary', 'imprimir()']]);
     document.body.classList.add('imprimindo-sheet');
-    if (assinar) iniciarPad('padHol');
+    if (assinar) iniciarAssinatura('padHol', c.nome || '');
   } catch (e) { fecharSheet(); toast(erroMsg(e)); }
 }
 
 async function assinarHolerite(id, btn) {
-  if (padVazio('padHol')) return toast('Faça a sua assinatura no quadro.');
+  if (!$('holCheck').checked) return toast('Marque que você recebeu o valor e confirma a assinatura.');
   await comBotao(btn, async () => {
-    try { await q(sb.rpc('assinar_holerite', {p_id: id, p_assinatura: padImagem('padHol'), p_aparelho: aparelho()})); toast('Holerite assinado. Obrigado!'); verHolerite(id); render(); }
+    const a = await dadosAssinatura('padHol'); if (!a) return;
+    try { await rpcAssinatura('assinar_holerite', {p_id: id, ...a, p_aparelho: aparelho()}); toast('Holerite assinado. Obrigado!'); verHolerite(id); render(); }
     catch (e) { toast(erroMsg(e)); }
   });
 }
@@ -1063,7 +1152,7 @@ async function verFolhaRH(id, ref) {
   sheetCarregando('Folha de ponto');
   const [regs, conf] = await Promise.all([
     q(sb.from('pontos').select('dia,marcacoes,ocorrencia,observacao').eq('colaborador_id', id).gte('dia', ref + '-01').lte('dia', fimDoMes(ref))),
-    q(sb.from('confirmacoes').select('ref,confirmado_em,assinatura,codigo,ip').eq('colaborador_id', id).eq('ref', ref).maybeSingle())]);
+    q(sb.from('confirmacoes').select('*').eq('colaborador_id', id).eq('ref', ref).maybeSingle())]);
   document.body.classList.add('imprimindo-sheet');
   sheet(`Folha · ${refLabel(ref)}`, `<div class="mes-nav no-print">
       <button class="btn btn-ghost btn-sm" aria-label="Mês anterior" onclick="verFolhaRH('${id}','${somaMes(ref, -1)}')">‹</button><div>${refLabel(ref)}</div>
