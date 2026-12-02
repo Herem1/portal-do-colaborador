@@ -80,6 +80,7 @@ Tabelas de 2026 no `app.js` (constante `PARAM`). Quando o governo mudar as tabel
 | `app.js` | Funcionamento do portal |
 | `config.js` | Endereço e chave do Supabase, nome e logo da empresa |
 | `logo.jpeg` | Logotipo da Lago Engenharia |
+| `manifest.webmanifest`, `sw.js`, `pwa.js`, `icones/` | App instalável no celular |
 | `supabase/schema.sql` | Tabelas, permissões e funções do banco |
 | `preview/` | Versão de demonstração com dados fictícios (não usa o Supabase) |
 
@@ -107,3 +108,21 @@ Cada holerite tem um **Tipo**: Mensal, 13º salário · 1ª parcela, 13º salár
 - Holerites que não são o mensal abrem para o colaborador sem precisar assinar a folha de ponto antes.
 
 Para ativar, rode uma vez `supabase/tipo-holerite.sql` no Supabase.
+
+## App no celular (grátis, sem loja)
+
+O portal pode ser instalado como um aplicativo: fica com o ícone da Lago na tela inicial e abre em tela cheia, sem a barra do navegador. Não passa por Play Store nem App Store e não custa nada. Quando o RH atualiza o portal, o app já abre com a versão nova.
+
+Quando o colaborador abre o portal pelo celular, aparece um aviso **“Instale o Portal no celular”**. Se a pessoa fechar o aviso, ele só volta depois de 30 dias.
+
+**Android (Chrome)**
+1. Abra o endereço do portal no Chrome.
+2. Toque em **Instalar** no aviso que aparece embaixo. Se o aviso não aparecer, toque nos **três pontinhos** (⋮) no canto de cima e em **Instalar app** ou **Adicionar à tela inicial**.
+3. Confirme. O ícone **Portal** aparece na tela inicial.
+
+**iPhone (Safari)**
+1. Abra o endereço do portal no **Safari** (no Chrome do iPhone o caminho é parecido, mas o Safari é o mais garantido).
+2. Toque em **Compartilhar** (o quadrado com a seta para cima), na barra de baixo.
+3. Role e toque em **Adicionar à Tela de Início** e depois em **Adicionar**.
+
+Arquivos do app: `manifest.webmanifest` (nome e ícones), `sw.js` (busca sempre a versão nova na internet e só usa a cópia guardada sem internet; nunca guarda dados do Supabase), `pwa.js` (aviso de instalação) e a pasta `icones/`. Funciona porque o GitHub Pages usa HTTPS.
