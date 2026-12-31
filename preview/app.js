@@ -82,7 +82,7 @@ function imprimir() { try { window.print(); } catch (e) { toast('Não foi possí
 /* ---------- Supabase ---------- */
 const configurado = CFG.SUPABASE_URL && /^https:\/\//.test(CFG.SUPABASE_URL) && CFG.SUPABASE_ANON_KEY && !/COLE_AQUI/.test(CFG.SUPABASE_ANON_KEY);
 const sb = configurado ? window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, {auth:{persistSession:true, autoRefreshToken:true}}) : null;
-const COLS = 'id,user_id,nome,cpf,codigo,cargo,cbo,departamento,filial,centro_custo,lotacao,tipo_salario,admissao,email,tel,salario,dependentes,banco,jornada,obra,horario,ponto_auto,situacao,demissao';
+const COLS = 'id,user_id,nome,cpf,codigo,cargo,cbo,departamento,filial,centro_custo,lotacao,tipo_salario,admissao,email,tel,salario,dependentes,banco,jornada,obra,horario,ponto_auto,situacao,demissao,desligado_em';
 async function q(promise) { const {data, error} = await promise; if (error) throw error; return data; }
 
 /* ---------- estado ---------- */
@@ -181,6 +181,7 @@ async function enviarLogin(ev) {
       if (p !== $('lPwd2').value) throw new Error('As duas senhas não são iguais.');
       const r = await q(sb.rpc('checar_codigo', {p_cpf: cpf, p_codigo: cod}));
       if (r === 'bloqueado') throw new Error('Muitas tentativas erradas. Peça um novo código ao RH.');
+      if (r === 'encerrado') throw new Error('Seu acesso ao portal foi encerrado após o desligamento. Para pedir documentos, fale com o RH.');
       if (r !== 'ok') throw new Error('CPF ou código de acesso incorretos.');
       const {data, error} = await sb.auth.signUp({email: emailDoCPF(cpf), password: p});
       if (error) throw error;
@@ -215,6 +216,8 @@ async function iniciarSessao() {
     if (await q(sb.rpc('is_admin'))) {
       sess = {tipo:'rh', email: session.user.email}; view = 'equipe';
     } else {
+      const a = await q(sb.rpc('meu_acesso'));
+      if (a && a.encerrado) { await sb.auth.signOut(); return mostrarLogin('colab', msgEncerrado(a.fim_acesso)); }
       const c = await q(sb.from('colaboradores').select(COLS).eq('user_id', session.user.id).maybeSingle());
       if (!c) { await sb.auth.signOut(); return mostrarLogin('colab', 'Sua conta não está ligada a nenhum cadastro. Fale com o RH.'); }
       sess = {tipo:'colab', colab: c}; view = 'inicio';
@@ -237,6 +240,7 @@ function ir(v) { view = v; busca = ''; render(); window.scrollTo(0, 0); }
 const saudacao = () => { const h = +agoraBR().hm.slice(0, 2); return h < 12 ? 'Bom dia,' : h < 18 ? 'Boa tarde,' : 'Boa noite,'; };
 async function render() {
   if (!sess) return;
+  if (sess.tipo === 'colab' && fimAcesso(sess.colab) && agoraBR().iso >= fimAcesso(sess.colab)) { const f = fimAcesso(sess.colab); sess = null; await sb.auth.signOut(); return mostrarLogin('colab', msgEncerrado(f)); }
   const tabs = TABS[sess.tipo], tok = ++renderTok;
   $('tabbar').innerHTML = `<div class="tb-brand">${empresa.logo ? `<img src="${esc(empresa.logo)}" alt="" style="max-height:34px;max-width:72px;border-radius:5px">` : `<div class="logo">${esc(ini(empresa.nome))}</div>`}<span>${esc(empresa.nome)}</span></div>`
     + tabs.map(([id, nm, ic]) => `<button class="${view === id ? 'on' : ''}" ${view === id ? 'aria-current="page"' : ''} onclick="ir('${id}')">${sv(IC[ic])}${nm}</button>`).join('')
@@ -326,6 +330,11 @@ function horarioDia(colab, dw) {
 const jornadaDoHorario = h => h.map(d => { const t = trabalhado(d); return t ? minHora(t) : ''; });
 const pontoAuto = c => c.ponto_auto !== false;
 const desligado = c => c.situacao === 'Desligado';
+// Desligado: usa o portal até o fim do dia do desligamento (ou do dia em que o RH marcou, se for depois); perde o acesso no dia seguinte.
+const fimAcesso = c => { if (!desligado(c)) return null; const b = [c.demissao, c.desligado_em].filter(Boolean).map(x => String(x).slice(0, 10)).sort().pop(); if (!b) return null; const d = dataObj(b); d.setDate(d.getDate() + 1); return isoDe(d); };
+const diaAntes = iso => { const d = dataObj(iso); d.setDate(d.getDate() - 1); return isoDe(d); };
+const msgEncerrado = fim => `Seu acesso ao portal foi encerrado em ${isoBR(diaAntes(fim))}, após o seu desligamento. Para pedir documentos, fale com o RH.`;
+const tagDesligado = c => { const f = fimAcesso(c); return `<span class="tag t-neutral">Desligado${c.demissao ? ' em ' + isoBR(c.demissao) : ''}</span>${f ? (agoraBR().iso >= f ? '<span class="tag t-neutral">Acesso encerrado</span>' : `<span class="tag t-warn">Acesso até ${isoBR(diaAntes(f))}</span>`) : ''}`; };
 const noContrato = (c, iso) => (!c.admissao || iso >= String(c.admissao).slice(0, 10)) && (!c.demissao || iso <= String(c.demissao).slice(0, 10));
 const mesNoContrato = (c, ref) => (!c.admissao || String(c.admissao).slice(0, 10) <= fimDoMes(ref)) && (!c.demissao || String(c.demissao).slice(0, 10) >= ref + '-01');
 // O mês tem folha? (dias lançados ou ponto automático com o colaborador contratado no mês, até hoje)
@@ -566,8 +575,11 @@ async function vInicio() {
   ]);
   const {T} = calcularFolha(c, ref, regs), h = hs.sort(ordHol)[0];
   const pend = await folhasPendentes(c.id, [mesAnterior(), ...(h && mensal(h) ? [h.ref] : [])], c);
-  const p1 = [...pend].sort()[0];
+  const p1 = [...pend].sort()[0], fim = fimAcesso(c);
   return `
+  ${fim ? `<div class="card" style="border-color:#f1d59a;background:var(--amber-soft)"><div class="card-b">
+    <div style="font-weight:600;color:#8a5d10">Você foi desligado${c.demissao ? ' em ' + isoBR(c.demissao) : ''}</div>
+    <div class="muted" style="margin-top:4px;color:#8a5d10">Seu acesso ao portal vale até o fim do dia ${isoBR(diaAntes(fim))}. Antes disso, assine o que estiver pendente e salve seus holerites e folhas de ponto.</div></div></div>` : ''}
   ${p1 ? `<div class="card" style="border-color:#f1d59a;background:var(--amber-soft)"><div class="card-b">
     <div style="font-weight:600;color:#8a5d10">Confira e assine a sua folha de ${refLabel(p1)}</div>
     <div class="muted" style="margin:4px 0 10px;color:#8a5d10">O holerite desse mês só abre depois da sua assinatura.</div>
@@ -738,7 +750,7 @@ function listaEquipe() {
   const l = cacheEquipe.filter(c => (!filtroSit || (c.situacao || 'Ativo') === filtroSit) && (!filtroObra || (c.obra || '') === filtroObra) && (!filtroPend || pendAbertas[c.id])).filter(c => !t || c.nome.toLowerCase().includes(t) || (c.cargo || '').toLowerCase().includes(t) || (dq && c.cpf.includes(dq)));
   return l.length ? l.map(c => `<button class="item" onclick="verColab('${c.id}')"><div class="av">${esc(ini(c.nome))}</div>
       <div style="min-width:0;flex:1"><div class="t">${esc(c.nome)}</div><div class="d">${esc(c.cargo || 'Sem cargo')}${c.obra ? ' · ' + esc(c.obra) : ''} · ${fmtCPF(c.cpf)}</div>
-      <div style="margin-top:4px;display:flex;gap:5px;flex-wrap:wrap">${pendAbertas[c.id] ? `<span class="tag t-warn">📌 ${pendAbertas[c.id]} pendência${pendAbertas[c.id] > 1 ? 's' : ''}</span>` : ''}${desligado(c) ? `<span class="tag t-neutral">Desligado${c.demissao ? ' em ' + isoBR(c.demissao) : ''}</span>` : c.user_id ? '' : '<span class="tag t-warn">Aguardando 1º acesso</span>'}${desligado(c) ? '' : statusOk[c.id] === 'ok' ? `<span class="tag t-ok">Folha assinada · ${MESES[+mesTrab().slice(5) - 1]}</span>` : statusOk[c.id] === 'pend' ? (mesTrab() >= agoraBR().iso.slice(0, 7) ? `<span class="tag t-neutral">Folha de ${MESES[+mesTrab().slice(5) - 1]} em andamento</span>` : `<span class="tag t-neutral">Folha de ${MESES[+mesTrab().slice(5) - 1]} sem assinatura</span>`) : ''}</div></div>
+      <div style="margin-top:4px;display:flex;gap:5px;flex-wrap:wrap">${pendAbertas[c.id] ? `<span class="tag t-warn">📌 ${pendAbertas[c.id]} pendência${pendAbertas[c.id] > 1 ? 's' : ''}</span>` : ''}${desligado(c) ? tagDesligado(c) : c.user_id ? '' : '<span class="tag t-warn">Aguardando 1º acesso</span>'}${desligado(c) ? '' : statusOk[c.id] === 'ok' ? `<span class="tag t-ok">Folha assinada · ${MESES[+mesTrab().slice(5) - 1]}</span>` : statusOk[c.id] === 'pend' ? (mesTrab() >= agoraBR().iso.slice(0, 7) ? `<span class="tag t-neutral">Folha de ${MESES[+mesTrab().slice(5) - 1]} em andamento</span>` : `<span class="tag t-neutral">Folha de ${MESES[+mesTrab().slice(5) - 1]} sem assinatura</span>`) : ''}</div></div>
       <span class="chev">${sv(IC.chev)}</span></button>`).join('')
     : `<div class="empty">${cacheEquipe.length ? 'Ninguém encontrado.' : 'Nenhum colaborador cadastrado ainda.<br>Toque no botão + para adicionar.'}</div>`;
 }
@@ -806,7 +818,7 @@ async function verColab(id, refSel) {
         <div style="min-width:0">
           <div class="cx-nome">${esc(c.nome)}</div>
           <div class="muted">${esc(c.cargo || 'Sem cargo')}${c.departamento ? ' · ' + esc(c.departamento) : ''} · CPF ${fmtCPF(c.cpf)}</div>
-          <div class="cx-tags">${desligado(c) ? `<span class="tag t-neutral">Desligado${c.demissao ? ' em ' + isoBR(c.demissao) : ''}</span>` : ''}${c.user_id ? '<span class="tag t-ok">Acesso ativo</span>' : '<span class="tag t-warn">Aguardando 1º acesso</span>'}${pontoAuto(c) ? '<span class="tag t-info">Ponto automático</span>' : ''}${c.obra ? `<span class="tag t-info">Obra: ${esc(c.obra)}</span>` : ''}${c.admissao ? `<span class="tag t-neutral">Admissão ${isoBR(c.admissao)}</span>` : ''}</div>
+          <div class="cx-tags">${desligado(c) ? tagDesligado(c) : ''}${fimAcesso(c) && agoraBR().iso >= fimAcesso(c) ? '' : c.user_id ? '<span class="tag t-ok">Acesso ativo</span>' : '<span class="tag t-warn">Aguardando 1º acesso</span>'}${pontoAuto(c) ? '<span class="tag t-info">Ponto automático</span>' : ''}${c.obra ? `<span class="tag t-info">Obra: ${esc(c.obra)}</span>` : ''}${c.admissao ? `<span class="tag t-neutral">Admissão ${isoBR(c.admissao)}</span>` : ''}</div>
         </div>
         <button class="btn btn-ghost btn-sm cx-edit" onclick="editarColab('${id}')">Editar dados</button>
       </div>
@@ -1473,18 +1485,18 @@ async function baixarResumo(btn) {
       const porColab = {}; regs.forEach(r => (porColab[r.colaborador_id] = porColab[r.colaborador_id] || []).push(r));
       const assin = Object.fromEntries(confs.map(c => [c.colaborador_id, c.confirmado_em]));
       const H = m => ({t: 'n', v: (m || 0) / 1440, z: '[h]:mm'});
-      const cab = ['Colaborador', 'CPF', 'Cargo', 'Obra', 'Centro de custo', 'Dias trabalhados', 'Horas previstas', 'Horas trabalhadas', 'Horas normais',
+      const cab = ['Colaborador', 'CPF', 'Status', 'Cargo', 'Obra', 'Centro de custo', 'Dias trabalhados', 'Horas previstas', 'Horas trabalhadas', 'Horas normais',
         'Extras 50%', 'Extras 100%', 'Extras 110%', 'Total de extras', 'Atrasos', 'Faltas (dias)', 'Horas de falta', 'Dias das faltas', 'Horas abonadas', 'Dias abonados',
         'Noturno 20%', 'Noturno 100%', 'Noturno 110%', 'Total noturno', 'Outras ocorrências', 'Folha assinada'];
       const linhas = equipe.filter(c => temFolha(c, ref, porColab[c.id]) && (!obraSel || (c.obra || '') === obraSel)).sort((a, b) => (a.obra || '').localeCompare(b.obra || '') || a.nome.localeCompare(b.nome)).map(c => {
         const r = resumoColab(c, ref, porColab[c.id] || []), T = r.T;
-        return [c.nome, fmtCPF(c.cpf), c.cargo || '', c.obra || '', c.centro_custo || '', r.trabalhados, H(T.prev), H(T.trab), H(r.normais),
+        return [c.nome, fmtCPF(c.cpf), desligado(c) ? 'Demitido' : 'Ativo', c.cargo || '', c.obra || '', c.centro_custo || '', r.trabalhados, H(T.prev), H(T.trab), H(r.normais),
           H(T.e50), H(T.e100), H(T.e110), H(T.extra), H(r.atraso), r.faltas, H(r.minFalta), r.datasFalta, H(T.abono), r.abonados,
           H(T.n20), H(T.n100), H(T.n110), H(T.not), r.ocorr, assin[c.id] ? 'Sim · ' + dataHora(assin[c.id]) : 'Não'];
       });
       if (!linhas.length) return toast(`Nenhuma folha lançada em ${refLabel(ref)}${obraSel ? ' na obra ' + obraSel : ''}.`);
       const soma = k => linhas.reduce((a, l) => a + (typeof l[k] === 'object' ? l[k].v * 1440 : +l[k] || 0), 0);
-      const total = cab.map((_, k) => k === 0 ? 'TOTAL' : k < 5 ? '' : linhas.every(l => typeof l[k] === 'object') ? H(soma(k)) : linhas.every(l => typeof l[k] === 'number') ? soma(k) : '');
+      const total = cab.map((_, k) => k === 0 ? 'TOTAL' : k < 6 ? '' : linhas.every(l => typeof l[k] === 'object') ? H(soma(k)) : linhas.every(l => typeof l[k] === 'number') ? soma(k) : '');
       const ws = X.utils.aoa_to_sheet([[`Resumo de horas · ${refLabel(ref)} · ${empresa.nome}${obraSel ? ' · Obra ' + obraSel : ''}`], [], cab, ...linhas, total]);
       ws['!cols'] = cab.map((h, i) => ({wch: i === 0 ? 32 : ['Dias das faltas', 'Dias abonados', 'Outras ocorrências', 'Folha assinada', 'Obra'].includes(h) ? 24 : Math.max(11, h.length + 2)}));
       ws['!merges'] = [{s: {r: 0, c: 0}, e: {r: 0, c: 8}}];

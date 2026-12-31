@@ -56,7 +56,12 @@
   let session = null;
   const me = () => session && session.user.id;
   const isAdmin = () => DB.admins.includes(me());
-  const meuColab = () => (DB.colaboradores.find(c => c.user_id === me()) || {}).id;
+  // Mesma regra do banco: desligado perde o acesso no dia seguinte ao desligamento (ou ao dia em que o RH marcou, se for depois)
+  const hojeISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+  const fimAcesso = c => { if (c.situacao !== 'Desligado') return null; const b = [c.demissao, c.desligado_em].filter(Boolean).sort().pop(); if (!b) return null; const d = new Date(b + 'T12:00'); d.setDate(d.getDate() + 1); return isoDe(d); };
+  const encerrado = c => !!fimAcesso(c) && fimAcesso(c) <= hojeISO();
+  const marcaDesligado = (c, antes) => { if (c.situacao === 'Desligado') { if (!antes || antes !== 'Desligado') c.desligado_em = hojeISO(); } else c.desligado_em = null; };
+  const meuColab = () => (DB.colaboradores.find(c => c.user_id === me() && !encerrado(c)) || {}).id;
   const OCULTOS = ['codigo_acesso', 'tentativas'];
   const codigoFake = () => Array.from({length: 16}, () => '0123456789ABCDEF'[Math.floor(Math.random() * 16)]).join('');
   // Mesmo efeito dos gatilhos do banco: mudou a folha ou o holerite, a assinatura cai
@@ -66,8 +71,9 @@
   const podeVer = (t, r) => {
     if (!me()) return false;
     if (t === 'pendencias') return isAdmin();   // só o RH
-    if (t === 'avisos' || t === 'empresa' || isAdmin()) return true;
-    if (t === 'colaboradores') return r.user_id === me();
+    if (t === 'empresa' || isAdmin()) return true;
+    if (t === 'avisos') return !!meuColab();
+    if (t === 'colaboradores') return r.id === meuColab();
     return r.colaborador_id === meuColab();
   };
   const podeGravar = () => isAdmin();
@@ -90,16 +96,16 @@
         const arr = [].concat(payload).map(p => ({id: t === 'colaboradores' ? 'c' + (DB.seq++) : DB.seq++, criado_em: new Date().toISOString(), ...(t === 'pendencias' ? {feita: false, feita_em: null, prazo: null} : {}), ...(t === 'colaboradores' ? {user_id: null, codigo_acesso: Math.random().toString(16).slice(2, 8).toUpperCase(), jornada: ['', '09:00', '09:00', '09:00', '09:00', '08:00', '']} : {}), ...p}));
         if (t === 'colaboradores') arr.forEach(r => { if (T.some(x => x.cpf === r.cpf)) throw new Error('duplicate key value violates unique constraint "colaboradores_cpf_key"'); });
         if (t === 'holerites') arr.forEach(r => { r.tipo = r.tipo || 'Mensal'; if (T.some(x => x.colaborador_id === r.colaborador_id && x.ref === r.ref && (x.tipo || 'Mensal') === r.tipo)) throw new Error('duplicate key value violates unique constraint "holerites_colaborador_id_ref_tipo_key"'); });
-        T.push(...arr); if (t === 'pontos') arr.forEach(x => invalidaFolha(x.colaborador_id, x.dia)); return {data: single ? {id: arr[0].id} : arr.map(x => ({id: x.id, cpf: x.cpf})), error: null};
+        if (t === 'colaboradores') arr.forEach(x => marcaDesligado(x)); T.push(...arr); if (t === 'pontos') arr.forEach(x => invalidaFolha(x.colaborador_id, x.dia)); return {data: single ? {id: arr[0].id} : arr.map(x => ({id: x.id, cpf: x.cpf})), error: null};
       }
       if (op === 'upsert') {
-        [].concat(payload).forEach(p => { const ex = T.find(r => conflict.every(k => r[k] == p[k])); if (t === 'pontos') invalidaFolha(p.colaborador_id, p.dia); if (ex) { if (t === 'holerites' && JSON.stringify([ex.itens, ex.rodape, ex.obs]) !== JSON.stringify([p.itens ?? ex.itens, p.rodape ?? ex.rodape, p.obs ?? ex.obs])) invalidaHol(ex.id); Object.assign(ex, p); } else T.push({id: DB.seq++, ...p}); });
+        [].concat(payload).forEach(p => { const ex = T.find(r => conflict.every(k => r[k] == p[k])); if (t === 'pontos') invalidaFolha(p.colaborador_id, p.dia); if (ex) { if (t === 'holerites' && JSON.stringify([ex.itens, ex.rodape, ex.obs]) !== JSON.stringify([p.itens ?? ex.itens, p.rodape ?? ex.rodape, p.obs ?? ex.obs])) invalidaHol(ex.id); const antes = ex.situacao; Object.assign(ex, p); if (t === 'colaboradores' && 'situacao' in p) marcaDesligado(ex, antes); } else { const n = {id: DB.seq++, ...p}; if (t === 'colaboradores') marcaDesligado(n); T.push(n); } });
         return {data: null, error: null};
       }
       let r = T.filter(x => filters.every(f => f(x)));
       if (op === 'update') {
         if (t === 'holerites' && payload.ref) r.forEach(x => { const tp = payload.tipo || x.tipo || 'Mensal'; if (T.some(y => y !== x && y.colaborador_id === x.colaborador_id && y.ref === payload.ref && (y.tipo || 'Mensal') === tp)) throw new Error('duplicate key value violates unique constraint "holerites_colaborador_id_ref_key"'); });
-        r.forEach(x => { if (t === 'pontos') invalidaFolha(x.colaborador_id, x.dia); if (t === 'holerites') invalidaHol(x.id); Object.assign(x, payload); }); return {data: null, error: null};
+        r.forEach(x => { if (t === 'pontos') invalidaFolha(x.colaborador_id, x.dia); if (t === 'holerites') invalidaHol(x.id); const antes = x.situacao; Object.assign(x, payload); if (t === 'colaboradores' && 'situacao' in payload) marcaDesligado(x, antes); }); return {data: null, error: null};
       }
       if (op === 'del') {
         DB[t] = T.filter(x => !r.includes(x));
@@ -122,10 +128,11 @@
     tem_admin: () => DB.admins.length > 0,
     criar_primeiro_admin: () => { if (DB.admins.length) return false; DB.admins.push(me()); return true; },
     is_admin: () => isAdmin(),
-    checar_codigo: ({p_cpf, p_codigo}) => { const c = DB.colaboradores.find(x => x.cpf === p_cpf); return c && !c.user_id && c.codigo_acesso === String(p_codigo).trim().toUpperCase() ? 'ok' : 'invalido'; },
+    meu_acesso: () => { const c = DB.colaboradores.find(x => x.user_id === me()); return c ? {situacao: c.situacao || 'Ativo', demissao: c.demissao || null, fim_acesso: fimAcesso(c), encerrado: encerrado(c)} : null; },
+    checar_codigo: ({p_cpf, p_codigo}) => { const c = DB.colaboradores.find(x => x.cpf === p_cpf); return c && !c.user_id && c.codigo_acesso === String(p_codigo).trim().toUpperCase() ? (encerrado(c) ? 'encerrado' : 'ok') : 'invalido'; },
     confirmar_folha: ({p_ref, p_assinatura, p_aparelho}) => { const c = meuColab(); if (!c) throw new Error('Conta sem cadastro de colaborador'); let x = DB.confirmacoes.find(y => y.colaborador_id === c && y.ref === p_ref); if (!x) { x = {colaborador_id: c, ref: p_ref, confirmado_em: new Date().toISOString(), assinatura: p_assinatura || null, codigo: codigoFake(), ip: '(prévia)', aparelho: p_aparelho || null}; DB.confirmacoes.push(x); salvar(); } return x.confirmado_em; },
     assinar_holerite: ({p_id, p_assinatura, p_aparelho}) => { const c = meuColab(); if (!c) throw new Error('Conta sem cadastro de colaborador'); const h = DB.holerites.find(y => y.id === p_id && y.colaborador_id === c); if (!h) throw new Error('Holerite não encontrado'); if (!/^data:image\/png;base64,/.test(p_assinatura || '')) throw new Error('Assinatura inválida'); let x = DB.assinaturas_holerite.find(y => y.holerite_id === p_id); if (!x) { x = {holerite_id: p_id, colaborador_id: c, assinado_em: new Date().toISOString(), assinatura: p_assinatura, codigo: codigoFake(), ip: '(prévia)', aparelho: p_aparelho || null}; DB.assinaturas_holerite.push(x); salvar(); } return x.assinado_em; },
-    vincular_conta: ({p_cpf, p_codigo}) => { const c = DB.colaboradores.find(x => x.cpf === p_cpf && !x.user_id && x.codigo_acesso === String(p_codigo).trim().toUpperCase()); if (!c) return false; c.user_id = me(); c.codigo_acesso = null; return true; },
+    vincular_conta: ({p_cpf, p_codigo}) => { const c = DB.colaboradores.find(x => x.cpf === p_cpf && !x.user_id && x.codigo_acesso === String(p_codigo).trim().toUpperCase() && !encerrado(x)); if (!c) return false; c.user_id = me(); c.codigo_acesso = null; return true; },
     codigo_acesso: ({p_colab}) => { if (!isAdmin()) throw new Error('Apenas o RH pode fazer isso'); return DB.colaboradores.find(x => x.id === p_colab).codigo_acesso; },
     resetar_acesso: ({p_colab}) => { if (!isAdmin()) throw new Error('Apenas o RH pode fazer isso'); const c = DB.colaboradores.find(x => x.id === p_colab); DB.users = DB.users.filter(u => u.id !== c.user_id); c.user_id = null; c.codigo_acesso = Math.random().toString(16).slice(2, 8).toUpperCase(); return c.codigo_acesso; }
   };

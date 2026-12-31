@@ -50,6 +50,15 @@ Cada colaborador pode ter uma **obra** no cadastro (ou na coluna Obra da planilh
 - **Situação**: Ativo ou Desligado, com a data do desligamento. Depois dessa data o ponto automático para. Na aba Equipe dá para filtrar por situação e por obra/projeto.
 - Quem já tinha instalado o portal antes precisa rodar `supabase/ponto-automatico.sql` no SQL Editor (uma vez).
 
+## Colaborador desligado perde o acesso
+
+- Quando o RH marca o colaborador como **Desligado**, ele vê um aviso na tela inicial: "Você foi desligado em dd/mm. Seu acesso ao portal vale até o fim do dia dd/mm."
+- O acesso vale até o fim do **dia do desligamento**. Se o RH marcar depois dessa data, vale até o fim do dia em que o RH marcou, para a pessoa sempre ver o aviso antes.
+- A partir do dia seguinte o login é recusado com a mensagem "Seu acesso ao portal foi encerrado…". O bloqueio está no banco (RLS): a conta não lê mais cadastro, ponto, holerites, assinaturas nem avisos, nem pela API. O primeiro acesso também fica bloqueado.
+- O RH continua vendo todo o histórico do desligado. Na aba Equipe aparece "Acesso até dd/mm" ou "Acesso encerrado".
+- Voltar a situação para **Ativo** devolve o acesso.
+- Quem já tinha instalado o portal antes precisa rodar `supabase/desligamento.sql` no SQL Editor (uma vez) **antes** de publicar o novo `app.js`. Desligados com data antiga perdem o acesso assim que o script roda.
+
 ## Regras da folha de ponto
 
 - Jornada prevista por dia da semana no cadastro do colaborador (ex.: seg a qui 09:00, sex 08:00).
