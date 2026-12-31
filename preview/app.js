@@ -1473,18 +1473,18 @@ async function baixarResumo(btn) {
       const porColab = {}; regs.forEach(r => (porColab[r.colaborador_id] = porColab[r.colaborador_id] || []).push(r));
       const assin = Object.fromEntries(confs.map(c => [c.colaborador_id, c.confirmado_em]));
       const H = m => ({t: 'n', v: (m || 0) / 1440, z: '[h]:mm'});
-      const cab = ['Colaborador', 'CPF', 'Cargo', 'Obra', 'Centro de custo', 'Dias trabalhados', 'Horas previstas', 'Horas trabalhadas', 'Horas normais',
+      const cab = ['Colaborador', 'CPF', 'Status', 'Cargo', 'Obra', 'Centro de custo', 'Dias trabalhados', 'Horas previstas', 'Horas trabalhadas', 'Horas normais',
         'Extras 50%', 'Extras 100%', 'Extras 110%', 'Total de extras', 'Atrasos', 'Faltas (dias)', 'Horas de falta', 'Dias das faltas', 'Horas abonadas', 'Dias abonados',
         'Noturno 20%', 'Noturno 100%', 'Noturno 110%', 'Total noturno', 'Outras ocorrências', 'Folha assinada'];
       const linhas = equipe.filter(c => temFolha(c, ref, porColab[c.id]) && (!obraSel || (c.obra || '') === obraSel)).sort((a, b) => (a.obra || '').localeCompare(b.obra || '') || a.nome.localeCompare(b.nome)).map(c => {
         const r = resumoColab(c, ref, porColab[c.id] || []), T = r.T;
-        return [c.nome, fmtCPF(c.cpf), c.cargo || '', c.obra || '', c.centro_custo || '', r.trabalhados, H(T.prev), H(T.trab), H(r.normais),
+        return [c.nome, fmtCPF(c.cpf), desligado(c) ? 'Demitido' : 'Ativo', c.cargo || '', c.obra || '', c.centro_custo || '', r.trabalhados, H(T.prev), H(T.trab), H(r.normais),
           H(T.e50), H(T.e100), H(T.e110), H(T.extra), H(r.atraso), r.faltas, H(r.minFalta), r.datasFalta, H(T.abono), r.abonados,
           H(T.n20), H(T.n100), H(T.n110), H(T.not), r.ocorr, assin[c.id] ? 'Sim · ' + dataHora(assin[c.id]) : 'Não'];
       });
       if (!linhas.length) return toast(`Nenhuma folha lançada em ${refLabel(ref)}${obraSel ? ' na obra ' + obraSel : ''}.`);
       const soma = k => linhas.reduce((a, l) => a + (typeof l[k] === 'object' ? l[k].v * 1440 : +l[k] || 0), 0);
-      const total = cab.map((_, k) => k === 0 ? 'TOTAL' : k < 5 ? '' : linhas.every(l => typeof l[k] === 'object') ? H(soma(k)) : linhas.every(l => typeof l[k] === 'number') ? soma(k) : '');
+      const total = cab.map((_, k) => k === 0 ? 'TOTAL' : k < 6 ? '' : linhas.every(l => typeof l[k] === 'object') ? H(soma(k)) : linhas.every(l => typeof l[k] === 'number') ? soma(k) : '');
       const ws = X.utils.aoa_to_sheet([[`Resumo de horas · ${refLabel(ref)} · ${empresa.nome}${obraSel ? ' · Obra ' + obraSel : ''}`], [], cab, ...linhas, total]);
       ws['!cols'] = cab.map((h, i) => ({wch: i === 0 ? 32 : ['Dias das faltas', 'Dias abonados', 'Outras ocorrências', 'Folha assinada', 'Obra'].includes(h) ? 24 : Math.max(11, h.length + 2)}));
       ws['!merges'] = [{s: {r: 0, c: 0}, e: {r: 0, c: 8}}];
